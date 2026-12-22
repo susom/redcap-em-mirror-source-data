@@ -198,9 +198,9 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
             }
 
         } catch (\LogicException $e) {
-            echo $e->getMessage();
+            $this->emError('MirrorSourceData error: ' . $e->getMessage());
         } catch (\Exception $e) {
-            echo $e->getMessage();
+            $this->emError('MirrorSourceData error: ' . $e->getMessage());
         }
     }
 
@@ -229,9 +229,8 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
      */
     private function isUserInDAG($projectId, $username, $group_id)
     {
-        $sql = sprintf("SELECT username FROM redcap_user_rights WHERE username = '%s' AND group_id = %s AND project_id = %s", db_escape($username), db_escape($group_id), db_escape($projectId));
-        //$sql = "SELECT username FROM redcap_user_rights WHERE username = '$username' AND group_id = $group_id AND project_id = $projectId";
-        $q = db_query($sql);
+        $sql = "SELECT username FROM redcap_user_rights WHERE username = ? AND group_id = ? AND project_id = ?";
+        $q = db_query($sql, [(string) $username, (int) $group_id, (int) $projectId]);
 
         $row = db_fetch_row($q);
         if (!empty($row)) {
@@ -552,9 +551,8 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
      */
     public static function getProjectDAGName($projectId, $id)
     {
-        $sql = sprintf("SELECT group_name FROM redcap_data_access_groups WHERE project_id = %s AND group_id = '%s'", db_escape($projectId), db_escape($id));
-        //$sql = "SELECT group_name FROM redcap_data_access_groups WHERE project_id = '$projectId' AND group_id = '$id'";
-        $q = db_query($sql);
+        $sql = "SELECT group_name FROM redcap_data_access_groups WHERE project_id = ? AND group_id = ?";
+        $q = db_query($sql, [(int) $projectId, (int) $id]);
 
         if (db_num_rows($q) > 0) {
             $row = db_fetch_assoc($q);
@@ -572,9 +570,8 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
      */
     private function getProjectDAGID($projectId, $name)
     {
-        $sql = sprintf("SELECT group_id FROM redcap_data_access_groups WHERE project_id = %s AND group_name = '%s'", db_escape($projectId), db_escape($name));
-        //$sql = "SELECT group_id FROM redcap_data_access_groups WHERE project_id = '$projectId' AND group_name = '$name'";
-        $q = db_query($sql);
+        $sql = "SELECT group_id FROM redcap_data_access_groups WHERE project_id = ? AND group_name = ?";
+        $q = db_query($sql, [(int) $projectId, (string) $name]);
 
         if (db_num_rows($q) > 0) {
             $row = db_fetch_assoc($q);
@@ -593,13 +590,12 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
     private function getProjectDags($projectId, $name = null)
     {
         if (is_null($name)) {
-            $sql = sprintf("SELECT * FROM redcap_data_access_groups WHERE  project_id = %s", db_escape($projectId));
+            $sql = "SELECT * FROM redcap_data_access_groups WHERE project_id = ?";
+            $q = db_query($sql, [(int) $projectId]);
         } else {
-            $sql = sprintf("SELECT * FROM redcap_data_access_groups WHERE LOWER(group_name) = '%s' AND  project_id = %s", db_escape($name), db_escape($projectId));
-            //$sql = "SELECT * FROM redcap_data_access_groups WHERE LOWER(group_name) = '$name' AND project_id = $projectId";
+            $sql = "SELECT * FROM redcap_data_access_groups WHERE LOWER(group_name) = LOWER(?) AND project_id = ?";
+            $q = db_query($sql, [(string) $name, (int) $projectId]);
         }
-
-        $q = db_query($sql);
 
         if (db_num_rows($q) > 0) {
             return $q;
