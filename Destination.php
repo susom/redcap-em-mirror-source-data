@@ -64,6 +64,9 @@ class Destination
 
     private $incrementRecordId = false;
 
+    /** @var MirrorSourceDataModule */
+    private $module;
+
     /**
      * Source constructor.
      * @param $projectId
@@ -72,8 +75,10 @@ class Destination
      * @param null $instrument
      * @param null $dags
      */
-    public function __construct($projectId, $PREFIX, $incrementRecordId)
+    public function __construct($projectId, $PREFIX, $incrementRecordId, $module)
     {
+        $this->module = $module;
+
         $this->setProjectId($projectId);
         /**
          * this public so we do not have to modify emLoggerTrait
@@ -202,7 +207,7 @@ class Destination
                     $destinationPid = (int) $this->getProjectId();
                     $eventId = (int) $this->getEventId();
                     $data_table = $this->getValidatedDataTable($destinationPid);
-                    db_query(
+                    $this->module->query(
                         "INSERT INTO $data_table (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, ?, ?)",
                         [$destinationPid, $eventId, $record, $fieldName, (string) $value]
                     );
@@ -211,7 +216,7 @@ class Destination
                     $arm = (int) $this->getArm();
 
                     //just update record list. only for Record Status Dashboard dropdown
-                    db_query(
+                    $this->module->query(
                         "UPDATE redcap_record_list SET dag_id = ? WHERE project_id = ? AND arm = ? AND record = ?",
                         [$value, $destinationPid, $arm, $record]
                     );
@@ -403,11 +408,11 @@ class Destination
     public function getArm()
     {
         $eventId = (int) $this->getEventId();
-        $q = db_query(
+        $q = $this->module->query(
             "SELECT arm_num FROM redcap_events_arms a, redcap_events_metadata e WHERE a.arm_id = e.arm_id AND e.event_id = ?",
             [$eventId]
         );
-        $arm = db_result($q, 0);
+        $arm = $q->fetch_assoc()['arm_num'] ?? '';
         // Just in case arm is blank somehow
         if ($arm == "" || !is_numeric($arm)) {
             $arm = 1;
@@ -462,7 +467,7 @@ class Destination
 
                 //Save file skip uploaded files values for some reason. so you need to save these values manually.
                 $sql = "INSERT INTO $data_table (`value`, project_id, event_id, record, field_name) VALUES (?, ?, ?, ?, ?)";
-                db_query($sql, [(string) $newDocId, $projectId, $event, $recordId, $fieldName]);
+                $this->module->query($sql, [(string) $newDocId, $projectId, $event, $recordId, $fieldName]);
 
             }
         }
@@ -481,9 +486,9 @@ class Destination
         $data_table = $this->getValidatedDataTable($destinationProjectId);
 
         $sql = "SELECT MAX(record) as recordId FROM $data_table WHERE field_name = '__GROUPID__' AND `value` = ? AND project_id = ?";
-        $q = db_query($sql, [(string) $dagId, $destinationProjectId]);
+        $q = $this->module->query($sql, [(string) $dagId, $destinationProjectId]);
 
-        $row = db_fetch_row($q);
+        $row = $q->fetch_row();
         if (!empty($row)) {
             $parts = explode("-", $row[0]);
             if(is_int(end($parts))){
@@ -602,7 +607,7 @@ class Destination
             case 'dag':
                 switch (strtolower($field)) {
                     case 'name':
-                        return MirrorSourceDataModule::getProjectDAGName($projectId, $value);
+                        return $this->module->getProjectDAGName($projectId, $value);
                         break;
                     case 'id':
                         return $value;
