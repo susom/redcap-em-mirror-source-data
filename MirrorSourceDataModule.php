@@ -198,9 +198,17 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
             }
 
         } catch (\LogicException $e) {
-            $this->emError('MirrorSourceData error: ' . $e->getMessage());
+            $msg = 'MirrorSourceData error: ' . $e->getMessage();
+            $this->emError($msg);
+            if (!$this->emLoggerInstance()) {
+                error_log($msg);
+            }
         } catch (\Exception $e) {
-            $this->emError('MirrorSourceData error: ' . $e->getMessage());
+            $msg = 'MirrorSourceData error: ' . $e->getMessage();
+            $this->emError($msg);
+            if (!$this->emLoggerInstance()) {
+                error_log($msg);
+            }
         }
     }
 
