@@ -198,9 +198,17 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
             }
 
         } catch (\LogicException $e) {
-            echo $e->getMessage();
+            $msg = 'MirrorSourceData error: ' . $e->getMessage();
+            $this->emError($msg);
+            if (!$this->emLoggerInstance()) {
+                error_log($msg);
+            }
         } catch (\Exception $e) {
-            echo $e->getMessage();
+            $msg = 'MirrorSourceData error: ' . $e->getMessage();
+            $this->emError($msg);
+            if (!$this->emLoggerInstance()) {
+                error_log($msg);
+            }
         }
     }
 
@@ -229,11 +237,10 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
      */
     private function isUserInDAG($projectId, $username, $group_id)
     {
-        $sql = sprintf("SELECT username FROM redcap_user_rights WHERE username = '%s' AND group_id = %s AND project_id = %s", db_escape($username), db_escape($group_id), db_escape($projectId));
-        //$sql = "SELECT username FROM redcap_user_rights WHERE username = '$username' AND group_id = $group_id AND project_id = $projectId";
-        $q = db_query($sql);
+        $sql = "SELECT username FROM redcap_user_rights WHERE username = ? AND group_id = ? AND project_id = ?";
+        $q = $this->query($sql, [(string) $username, (int) $group_id, (int) $projectId]);
 
-        $row = db_fetch_row($q);
+        $row = $q->fetch_row();
         if (!empty($row)) {
             return true;
         } else {
@@ -354,11 +361,11 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
                 if ($this->getSource()->canUpdateNotes) {
                     $this->finalizeMirrorProcess();
                 }
-                $this->setDestination(new Destination($config['destination-project-id'], $this->PREFIX, $config['destination-next-id-increment']));
+                $this->setDestination(new Destination($config['destination-project-id'], $this->PREFIX, $config['destination-next-id-increment'], $this));
                 //save configuration so when we are done with this destination we can update source note.
                 $this->getDestination()->setConfig($config);
             } else {
-                $this->setDestination(new Destination($config['destination-project-id'], $this->PREFIX, $config['destination-next-id-increment']));
+                $this->setDestination(new Destination($config['destination-project-id'], $this->PREFIX, $config['destination-next-id-increment'], $this));
                 //save configuration so when we are done with this destination we can update source note.
                 $this->getDestination()->setConfig($config);
             }
@@ -550,14 +557,13 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
      * @param $id
      * @return bool
      */
-    public static function getProjectDAGName($projectId, $id)
+    public function getProjectDAGName($projectId, $id)
     {
-        $sql = sprintf("SELECT group_name FROM redcap_data_access_groups WHERE project_id = %s AND group_id = '%s'", db_escape($projectId), db_escape($id));
-        //$sql = "SELECT group_name FROM redcap_data_access_groups WHERE project_id = '$projectId' AND group_id = '$id'";
-        $q = db_query($sql);
+        $sql = "SELECT group_name FROM redcap_data_access_groups WHERE project_id = ? AND group_id = ?";
+        $q = $this->query($sql, [(int) $projectId, (int) $id]);
 
-        if (db_num_rows($q) > 0) {
-            $row = db_fetch_assoc($q);
+        if ($q->num_rows > 0) {
+            $row = $q->fetch_assoc();
             return $row['group_name'];
         } else {
             return false;
@@ -572,12 +578,11 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
      */
     private function getProjectDAGID($projectId, $name)
     {
-        $sql = sprintf("SELECT group_id FROM redcap_data_access_groups WHERE project_id = %s AND group_name = '%s'", db_escape($projectId), db_escape($name));
-        //$sql = "SELECT group_id FROM redcap_data_access_groups WHERE project_id = '$projectId' AND group_name = '$name'";
-        $q = db_query($sql);
+        $sql = "SELECT group_id FROM redcap_data_access_groups WHERE project_id = ? AND group_name = ?";
+        $q = $this->query($sql, [(int) $projectId, (string) $name]);
 
-        if (db_num_rows($q) > 0) {
-            $row = db_fetch_assoc($q);
+        if ($q->num_rows > 0) {
+            $row = $q->fetch_assoc();
             return $row['group_id'];
         } else {
             return false;
@@ -593,15 +598,14 @@ class MirrorSourceDataModule extends \ExternalModules\AbstractExternalModule
     private function getProjectDags($projectId, $name = null)
     {
         if (is_null($name)) {
-            $sql = sprintf("SELECT * FROM redcap_data_access_groups WHERE  project_id = %s", db_escape($projectId));
+            $sql = "SELECT * FROM redcap_data_access_groups WHERE project_id = ?";
+            $q = $this->query($sql, [(int) $projectId]);
         } else {
-            $sql = sprintf("SELECT * FROM redcap_data_access_groups WHERE LOWER(group_name) = '%s' AND  project_id = %s", db_escape($name), db_escape($projectId));
-            //$sql = "SELECT * FROM redcap_data_access_groups WHERE LOWER(group_name) = '$name' AND project_id = $projectId";
+            $sql = "SELECT * FROM redcap_data_access_groups WHERE LOWER(group_name) = LOWER(?) AND project_id = ?";
+            $q = $this->query($sql, [(string) $name, (int) $projectId]);
         }
 
-        $q = db_query($sql);
-
-        if (db_num_rows($q) > 0) {
+        if ($q->num_rows > 0) {
             return $q;
         } else {
             return false;

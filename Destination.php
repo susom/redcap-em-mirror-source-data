@@ -64,6 +64,9 @@ class Destination
 
     private $incrementRecordId = false;
 
+    /** @var MirrorSourceDataModule */
+    private $module;
+
     /**
      * Source constructor.
      * @param $projectId
@@ -72,8 +75,10 @@ class Destination
      * @param null $instrument
      * @param null $dags
      */
-    public function __construct($projectId, $PREFIX, $incrementRecordId)
+    public function __construct($projectId, $PREFIX, $incrementRecordId, $module)
     {
+        $this->module = $module;
+
         $this->setProjectId($projectId);
         /**
          * this public so we do not have to modify emLoggerTrait
@@ -196,19 +201,25 @@ class Destination
                     /**
                      * temp solution till pull request is approved by Venderbilt
                      */
-                    $record = $this->getRecordId();
-                    $value = $dagId;
+                    $record = (string) $this->getRecordId();
+                    $value = (int) $dagId;
                     $fieldName = '__GROUPID__';
-                    $destinationPid = $this->getProjectId();
-                    $eventId = $this->getEventId();
-                    $data_table = method_exists('\REDCap', 'getDataTable') ? \REDCap::getDataTable($destinationPid) : "redcap_data";
-                    db_query("INSERT INTO $data_table (project_id, event_id, record, field_name, value) VALUES ($destinationPid, $eventId, '$record', '$fieldName', '$value')");
+                    $destinationPid = (int) $this->getProjectId();
+                    $eventId = (int) $this->getEventId();
+                    $data_table = $this->getValidatedDataTable($destinationPid);
+                    $this->module->query(
+                        "INSERT INTO $data_table (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, ?, ?)",
+                        [$destinationPid, $eventId, $record, $fieldName, (string) $value]
+                    );
 
                     //get destination event arm to be used to update id for the dropdown
-                    $arm = $this->getArm();
+                    $arm = (int) $this->getArm();
 
                     //just update record list. only for Record Status Dashboard dropdown
-                    db_query("UPDATE redcap_record_list SET dag_id = '$value' WHERE project_id = $destinationPid and arm = $arm and record = '$record'");
+                    $this->module->query(
+                        "UPDATE redcap_record_list SET dag_id = ? WHERE project_id = ? AND arm = ? AND record = ?",
+                        [$value, $destinationPid, $arm, $record]
+                    );
 
 
                 } catch (\Exception $e) {
@@ -376,18 +387,37 @@ class Destination
     }
 
     /**
+     * Validate and return the REDCap data table name for a project.
+     * @param int $projectId
+     * @return string
+     */
+    private function getValidatedDataTable($projectId)
+    {
+        $projectId = (int) $projectId;
+        $data_table = method_exists('\REDCap', 'getDataTable') ? \REDCap::getDataTable($projectId) : 'redcap_data';
+        if (!is_string($data_table) || !preg_match('/^redcap_data\d*$/', $data_table)) {
+            throw new \RuntimeException('Invalid REDCap data table name.');
+        }
+        return $data_table;
+    }
+
+    /**
      * get destination arm for current event
      * @return bool|int
      */
     public function getArm()
     {
-        $arm = db_result(db_query("select arm_num from redcap_events_arms a, redcap_events_metadata e where a.arm_id = e.arm_id and e.event_id = " . $this->getEventId()),
-            0);
+        $eventId = (int) $this->getEventId();
+        $q = $this->module->query(
+            "SELECT arm_num FROM redcap_events_arms a, redcap_events_metadata e WHERE a.arm_id = e.arm_id AND e.event_id = ?",
+            [$eventId]
+        );
+        $arm = $q->fetch_assoc()['arm_num'] ?? '';
         // Just in case arm is blank somehow
         if ($arm == "" || !is_numeric($arm)) {
             $arm = 1;
         }
-        return $arm;
+        return (int) $arm;
     }
 
 
@@ -428,15 +458,16 @@ class Destination
         $record = $this->getRecord();
         foreach ($record as $field => $value){
             if($sourceFields[$field]['element_type'] == 'file'){
-                $newDocId = copyFile($value, $this->getProjectId());
-                $projectId = $this->getProjectId();
-                $event = $this->getEventId();
-                $recordId = $this->getRecordId();
-                $data_table = method_exists('\REDCap', 'getDataTable') ? \REDCap::getDataTable($projectId) : "redcap_data";
+                $newDocId = (int) copyFile($value, $this->getProjectId());
+                $projectId = (int) $this->getProjectId();
+                $event = (int) $this->getEventId();
+                $recordId = (string) $this->getRecordId();
+                $fieldName = (string) $field;
+                $data_table = $this->getValidatedDataTable($projectId);
 
                 //Save file skip uploaded files values for some reason. so you need to save these values manually.
-                $sql = "insert into $data_table (`value`, project_id, event_id, record, field_name) values ('$newDocId' , '{$projectId}', '{$event}','" . db_escape($recordId) . "','{$field}')";
-                db_query($sql);
+                $sql = "INSERT INTO $data_table (`value`, project_id, event_id, record, field_name) VALUES (?, ?, ?, ?, ?)";
+                $this->module->query($sql, [(string) $newDocId, $projectId, $event, $recordId, $fieldName]);
 
             }
         }
@@ -450,12 +481,14 @@ class Destination
      */
     private function getNextRecordDAGID($destinationProjectId, $dagId)
     {
-        $data_table = method_exists('\REDCap', 'getDataTable') ? \REDCap::getDataTable($destinationProjectId) : "redcap_data";
+        $destinationProjectId = (int) $destinationProjectId;
+        $dagId = (int) $dagId;
+        $data_table = $this->getValidatedDataTable($destinationProjectId);
 
-        $sql = "SELECT MAX(record) as recordId FROM $data_table WHERE field_name = '__GROUPID__' AND `value` = $dagId AND project_id = '$destinationProjectId'";
-        $q = db_query($sql);
+        $sql = "SELECT MAX(record) as recordId FROM $data_table WHERE field_name = '__GROUPID__' AND `value` = ? AND project_id = ?";
+        $q = $this->module->query($sql, [(string) $dagId, $destinationProjectId]);
 
-        $row = db_fetch_row($q);
+        $row = $q->fetch_row();
         if (!empty($row)) {
             $parts = explode("-", $row[0]);
             if(is_int(end($parts))){
@@ -574,7 +607,7 @@ class Destination
             case 'dag':
                 switch (strtolower($field)) {
                     case 'name':
-                        return MirrorSourceDataModule::getProjectDAGName($projectId, $value);
+                        return $this->module->getProjectDAGName($projectId, $value);
                         break;
                     case 'id':
                         return $value;
